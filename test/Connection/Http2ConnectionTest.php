@@ -13,6 +13,7 @@ use Amp\Http\Client\Request;
 use Amp\Http\Client\Response;
 use Amp\Http\Client\SocketException;
 use Amp\Http\Client\StreamedContent;
+use Amp\Http\Client\TimeoutException;
 use Amp\Http\Client\Trailers;
 use Amp\Http\HPack;
 use Amp\Http\Http2\Http2Parser;
@@ -374,7 +375,7 @@ class Http2ConnectionTest extends AsyncTestCase
                 Http2Parser::NO_FLAG,
                 1,
             ));
-            self::assertStringEndsWith($expected, \bin2hex($buffer));
+            self::assertStringContainsString($expected, \bin2hex($buffer));
         }
     }
 
@@ -636,6 +637,97 @@ class Http2ConnectionTest extends AsyncTestCase
 
         self::assertTrue($this->connection->isClosed());
         self::assertTrue($this->client->isClosed());
+    }
+
+    public function testStreamTimeoutClosesConnectionNotAnsweringPing(): void
+    {
+        $this->completeRequest(1);
+
+        // The server stops answering, without closing the connection or sending GOAWAY.
+        $this->requestTimingOut();
+
+        // No new streams are assigned to the connection while it has not answered the PING.
+        $request = new Request('http://localhost/');
+        events()->requestStart($request);
+        self::assertNull($this->connection->getStream($request));
+
+        self::assertNotNull($this->readPingPayload());
+
+        delay(5.1);
+
+        self::assertTrue($this->connection->isClosed());
+    }
+
+    public function testStreamTimeoutKeepsConnectionAnsweringPing(): void
+    {
+        $this->completeRequest(1);
+
+        $this->requestTimingOut();
+
+        $payload = $this->readPingPayload();
+        self::assertNotNull($payload);
+        $this->server->write(self::packFrame($payload, Http2Parser::PING, Http2Parser::ACK));
+
+        delay(0.1);
+
+        self::assertFalse($this->connection->isClosed());
+
+        $this->completeRequest(5);
+    }
+
+    private function completeRequest(int $streamId): void
+    {
+        $request = new Request('http://localhost/');
+        events()->requestStart($request);
+        $stream = $this->connection->getStream($request);
+        self::assertNotNull($stream);
+
+        $future = async(fn () => $stream->request($request, new NullCancellation));
+
+        delay(0.1);
+
+        $this->server->write(self::packFrame($this->hpack->encode([
+            [":status", (string) HttpStatus::OK],
+            ["date", formatDateHeader()],
+        ]), Http2Parser::HEADERS, Http2Parser::END_HEADERS | Http2Parser::END_STREAM, $streamId));
+
+        self::assertSame(HttpStatus::OK, $future->await()->getStatus());
+    }
+
+    private function requestTimingOut(): void
+    {
+        $request = new Request('http://localhost/');
+        $request->setTransferTimeout(0.5);
+        events()->requestStart($request);
+        $stream = $this->connection->getStream($request);
+        self::assertNotNull($stream);
+
+        try {
+            $stream->request($request, new NullCancellation);
+            self::fail('The request should have timed out');
+        } catch (TimeoutException) {
+            // Expected
+        }
+    }
+
+    private function readPingPayload(): ?string
+    {
+        $header = "\x00\x00\x08" . \chr(Http2Parser::PING) . "\x00\x00\x00\x00\x00";
+
+        $received = '';
+        try {
+            while (null !== $chunk = $this->server->read(new TimeoutCancellation(0.5))) {
+                $received .= $chunk;
+                $position = \strpos($received, $header);
+                if ($position !== false && \strlen($received) >= $position + 17) {
+                    return \substr($received, $position + 9, 8);
+                }
+            }
+        } catch (CancelledException) {
+            // No PING received.
+        }
+
+        return null;
     }
 
     public function testServerEarlyResponse(): void
