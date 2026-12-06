@@ -1453,6 +1453,17 @@ final class Http2ConnectionProcessor implements Http2Processor
     private function shutdown(?HttpException $reason = null, ?int $lastId = null): void
     {
         if ($this->shutdown !== null) {
+            if ($lastId !== null) {
+                return;
+            }
+
+            // A GOAWAY frame leaves the streams it covers open. Nothing else completes them once the connection
+            // is closed, so release them now.
+            foreach ($this->streams as $id => $_stream) {
+                $reason ??= $this->makeDefaultShutdownReason();
+                $this->releaseStream($id, $reason, unprocessed: false);
+            }
+
             return;
         }
 
