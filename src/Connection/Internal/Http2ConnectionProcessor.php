@@ -1616,11 +1616,36 @@ final class Http2ConnectionProcessor implements Http2Processor
         $watcher = EventLoop::delay($timeout, function () use ($streamId, $message): void {
             \assert(isset($this->streams[$streamId]), 'Stream watcher invoked after stream closed');
             $this->releaseStream($streamId, new TimeoutException($message), false);
+            $this->checkLiveness();
         });
 
         EventLoop::unreference($watcher);
 
         return $watcher;
+    }
+
+    /**
+     * A timed out stream may mean the server stopped responding without closing the connection. No new streams are
+     * assigned to the connection until the server answers a PING, and the connection is closed if it does not.
+     */
+    private function checkLiveness(): void
+    {
+        if ($this->shutdown !== null || $this->hasTimeout) {
+            return;
+        }
+
+        $this->hasTimeout = true;
+
+        $this->ping()->map(function (bool $receivedPong): void {
+            if ($receivedPong) {
+                return;
+            }
+
+            $this->shutdown(new SocketException(\sprintf(
+                "Socket to '%s' missed responding to PINGs",
+                $this->socket->getRemoteAddress()->toString()
+            )));
+        })->ignore();
     }
 
     private function runWriteFiber(): void
