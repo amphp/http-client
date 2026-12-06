@@ -591,6 +591,34 @@ class Http2ConnectionTest extends AsyncTestCase
         }
     }
 
+    public function testServerGoAwayFrameThenDisconnect(): void
+    {
+        $request = new Request('http://localhost/');
+        events()->requestStart($request);
+        $stream = $this->connection->getStream($request);
+
+        $responseFuture = async(fn () => $stream->request($request, new NullCancellation));
+
+        EventLoop::queue(function (): void {
+            delay(0.1);
+
+            // The last stream ID covers stream 1, then the server goes away without responding to it.
+            $this->server->write(self::packFrame(
+                data: \pack('N*', 1, Http2Parser::GRACEFUL_SHUTDOWN),
+                type: Http2Parser::GOAWAY,
+            ));
+
+            delay(0.1);
+
+            $this->server->close();
+        });
+
+        $this->expectException(SocketException::class);
+        $this->expectExceptionMessage('closed unexpectedly');
+
+        $responseFuture->await(new TimeoutCancellation(1));
+    }
+
     public function testCloseWithoutStreamsClosesSocket(): void
     {
         $this->connection->close();
