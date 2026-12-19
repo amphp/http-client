@@ -569,11 +569,11 @@ final class Http1Connection implements Connection
     }
 
     /**
-     * @return float Approximate number of milliseconds remaining until the connection is closed.
+     * @return float Approximate number of seconds remaining until the connection is closed.
      */
     private function getRemainingTime(): float
     {
-        $timestamp = $this->lastUsedAt + ($this->explicitTimeout ? $this->priorTimeout * 1000 : $this->timeoutGracePeriod);
+        $timestamp = $this->lastUsedAt + ($this->explicitTimeout ? $this->priorTimeout : $this->timeoutGracePeriod);
         return \max(0, $timestamp - now());
     }
 
