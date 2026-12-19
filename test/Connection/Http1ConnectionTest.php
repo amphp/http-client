@@ -21,6 +21,7 @@ use Revolt\EventLoop;
 use function Amp\async;
 use function Amp\delay;
 use function Amp\Http\Client\events;
+use function Amp\now;
 
 class Http1ConnectionTest extends AsyncTestCase
 {
@@ -104,6 +105,35 @@ class Http1ConnectionTest extends AsyncTestCase
         } while (\gc_collect_cycles());
 
         self::assertNull($connectionRef->get());
+
+        $server->close();
+    }
+
+    public function testConnectionIdlePastKeepAliveTimeoutIsNotReused(): void
+    {
+        [$connection, $server] = $this->createKeepAliveConnection();
+
+        $this->setLastUsedAt($connection, now() - 10);
+
+        // POST is not idempotent, so only the remaining keep-alive time decides.
+        $request = new Request('http://localhost', 'POST');
+        events()->requestStart($request);
+
+        self::assertNull($connection->getStream($request));
+
+        $server->close();
+    }
+
+    public function testConnectionIdleWithinKeepAliveTimeoutIsReused(): void
+    {
+        [$connection, $server] = $this->createKeepAliveConnection();
+
+        $this->setLastUsedAt($connection, now() - 2);
+
+        $request = new Request('http://localhost', 'POST');
+        events()->requestStart($request);
+
+        self::assertNotNull($connection->getStream($request));
 
         $server->close();
     }
@@ -394,6 +424,27 @@ class Http1ConnectionTest extends AsyncTestCase
     private function createSlowBody(): HttpContent
     {
         return StreamedContent::fromStream(new ReadableIterableStream(Pipeline::fromIterable(\array_fill(0, 100, '.'))->delay(0.1)));
+    }
+
+    private function createKeepAliveConnection(): array
+    {
+        [$server, $client] = Socket\createSocketPair();
+
+        $connection = new Http1Connection($client, 0, null, 5);
+
+        $request = new Request('http://localhost');
+        events()->requestStart($request);
+
+        $stream = $connection->getStream($request);
+        $server->write("HTTP/1.1 204 No Content\r\nKeep-Alive: timeout=5\r\nContent-Length: 0\r\n\r\n");
+        $stream->request($request, new NullCancellation)->getBody()->buffer();
+
+        return [$connection, $server];
+    }
+
+    private function setLastUsedAt(Http1Connection $connection, float $lastUsedAt): void
+    {
+        (new \ReflectionProperty($connection, 'lastUsedAt'))->setValue($connection, $lastUsedAt);
     }
 
     private function receiveResponse(Request $request, string $response): Response
