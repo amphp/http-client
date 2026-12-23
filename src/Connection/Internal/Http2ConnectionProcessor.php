@@ -1015,10 +1015,10 @@ final class Http2ConnectionProcessor implements Http2Processor
 
             $headers = $this->hpack->encode($this->generateHeaders($request));
 
-            $flag = Http2Parser::END_HEADERS;
+            $flag = Http2Parser::NO_FLAG;
             if ($chunk === null) {
                 $http2stream->ended = true;
-                $flag |= Http2Parser::END_STREAM;
+                $flag = Http2Parser::END_STREAM;
             }
 
             if (\strlen($headers) > $this->frameSizeLimit) {
@@ -1028,15 +1028,26 @@ final class Http2ConnectionProcessor implements Http2Processor
                 $lastChunk = \array_pop($split);
                 \assert($lastChunk !== null); // For Psalm.
 
-                $this->writeFrame(Http2Parser::HEADERS, stream: $http2stream->id, data: $firstChunk)->ignore();
+                // END_STREAM is only defined for the HEADERS frame, END_HEADERS belongs to the last CONTINUATION frame.
+                $this->writeFrame(Http2Parser::HEADERS, $flag, $http2stream->id, $firstChunk)->ignore();
 
                 foreach ($split as $headerChunk) {
                     $this->writeFrame(Http2Parser::CONTINUATION, stream: $http2stream->id, data: $headerChunk)->ignore();
                 }
 
-                $this->writeFrame(Http2Parser::CONTINUATION, $flag, $http2stream->id, $lastChunk)->await();
+                $this->writeFrame(
+                    Http2Parser::CONTINUATION,
+                    Http2Parser::END_HEADERS,
+                    $http2stream->id,
+                    $lastChunk,
+                )->await();
             } else {
-                $this->writeFrame(Http2Parser::HEADERS, $flag, $http2stream->id, $headers)->await();
+                $this->writeFrame(
+                    Http2Parser::HEADERS,
+                    $flag | Http2Parser::END_HEADERS,
+                    $http2stream->id,
+                    $headers,
+                )->await();
             }
 
             $http2stream->requestHeaderCompletion->complete();

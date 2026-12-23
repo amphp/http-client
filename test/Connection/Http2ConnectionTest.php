@@ -392,6 +392,60 @@ class Http2ConnectionTest extends AsyncTestCase
         $stream->request($request, new NullCancellation);
     }
 
+    /**
+     * @dataProvider provideLargeHeaderRequests
+     */
+    public function testLargeRequestHeadersAreSplitIntoContinuationFrames(string $body, int $expectedFlags): void
+    {
+        $request = new Request('http://localhost/', 'POST', $body);
+        $request->setHeader('x-large', \str_repeat('~', 40000));
+
+        events()->requestStart($request);
+
+        $stream = $this->connection->getStream($request);
+
+        $future = async(fn () => $stream->request($request, new NullCancellation));
+        $future->ignore();
+
+        $frames = [];
+        $buffer = '';
+        while (!($frames && \end($frames)[1] & Http2Parser::END_HEADERS)) {
+            $buffer .= $this->server->read(new TimeoutCancellation(1));
+
+            if (\str_starts_with($buffer, Http2Parser::PREFACE)) {
+                $buffer = \substr($buffer, \strlen(Http2Parser::PREFACE));
+            }
+
+            while (\strlen($buffer) >= 9) {
+                ['length' => $length, 'type' => $type, 'flags' => $flags] = \unpack('Nlength/ctype/cflags', "\0" . $buffer);
+                if (\strlen($buffer) < 9 + $length) {
+                    break;
+                }
+
+                $buffer = \substr($buffer, 9 + $length);
+                if ($type === Http2Parser::HEADERS || $type === Http2Parser::CONTINUATION) {
+                    $frames[] = [$type, $flags];
+                }
+            }
+        }
+
+        self::assertGreaterThan(2, \count($frames));
+        self::assertSame([Http2Parser::HEADERS, $expectedFlags], \array_shift($frames));
+        self::assertSame([Http2Parser::CONTINUATION, Http2Parser::END_HEADERS], \array_pop($frames));
+
+        foreach ($frames as $frame) {
+            self::assertSame([Http2Parser::CONTINUATION, Http2Parser::NO_FLAG], $frame);
+        }
+    }
+
+    public function provideLargeHeaderRequests(): array
+    {
+        return [
+            'without body' => ['', Http2Parser::END_STREAM],
+            'with body' => ['body', Http2Parser::NO_FLAG],
+        ];
+    }
+
     public function testServerPushingOddStream(): void
     {
         $this->hpack = new HPack;
