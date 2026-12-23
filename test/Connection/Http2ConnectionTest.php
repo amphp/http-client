@@ -638,6 +638,44 @@ class Http2ConnectionTest extends AsyncTestCase
         self::assertTrue($this->client->isClosed());
     }
 
+    /**
+     * @dataProvider provideBodySizeLimits
+     */
+    public function testBodySizeLimit(int $limit, bool $allowed): void
+    {
+        $request = new Request('http://localhost/');
+        $request->setBodySizeLimit($limit);
+
+        events()->requestStart($request);
+
+        $stream = $this->connection->getStream($request);
+
+        $this->server->write(self::packFrame($this->hpack->encode([
+            [":status", (string) HttpStatus::OK],
+            ["date", formatDateHeader()],
+        ]), Http2Parser::HEADERS, Http2Parser::END_HEADERS, 1));
+
+        $response = $stream->request($request, new NullCancellation);
+
+        $this->server->write(self::packFrame('test', Http2Parser::DATA, Http2Parser::END_STREAM, 1));
+
+        if (!$allowed) {
+            $this->expectException(StreamException::class);
+            $this->expectExceptionMessage('Body size limit exceeded');
+        }
+
+        self::assertSame('test', $response->getBody()->buffer());
+    }
+
+    public function provideBodySizeLimits(): array
+    {
+        return [
+            'body smaller than limit' => [5, true],
+            'body equal to limit' => [4, true],
+            'body larger than limit' => [3, false],
+        ];
+    }
+
     public function testServerEarlyResponse(): void
     {
         $request = new Request('http://localhost/', 'POST', BufferedContent::fromString(\str_repeat('a', 2 ** 10)));
