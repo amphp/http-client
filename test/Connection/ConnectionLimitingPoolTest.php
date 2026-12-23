@@ -356,6 +356,42 @@ class ConnectionLimitingPoolTest extends AsyncTestCase
         self::assertSame([], $property->getValue($pool));
     }
 
+    /**
+     * @dataProvider provideSchemes
+     */
+    public function testWaitingRequestsContinueIfConnectionAttemptFails(string $scheme): void
+    {
+        $this->setTimeout(1);
+
+        $attempts = 0;
+
+        $factory = $this->createMock(ConnectionFactory::class);
+        $factory->method('create')
+            ->willReturnCallback(static function () use (&$attempts): Connection {
+                ++$attempts;
+                delay(0.05);
+                throw new SocketException('Connection failed');
+            });
+
+        $pool = ConnectionLimitingPool::byAuthority(1, $factory);
+
+        $futures = [];
+        for ($i = 0; $i < 3; $i++) {
+            $futures[] = async($pool->getStream(...), new Request($scheme . '://localhost'), new NullCancellation());
+        }
+
+        [$exceptions] = Future\awaitAll($futures);
+
+        self::assertCount(3, $exceptions);
+        self::assertContainsOnlyInstancesOf(SocketException::class, $exceptions);
+        self::assertSame(3, $attempts);
+    }
+
+    public function provideSchemes(): array
+    {
+        return [['http'], ['https']];
+    }
+
     private function createMockConnection(Request $request): Connection&MockObject
     {
         $response = new Response('1.1', 200, null, [], new ReadableBuffer, $request, Future::complete(new Trailers([])));
