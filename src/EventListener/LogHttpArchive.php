@@ -230,7 +230,10 @@ final class LogHttpArchive implements EventListener
                 $fileHandle->seek(-3, Whence::Current);
             }
 
-            $json = \json_encode(self::formatEntry($response), flags: \JSON_THROW_ON_ERROR);
+            $json = \json_encode(
+                self::formatEntry($response),
+                flags: \JSON_THROW_ON_ERROR | \JSON_INVALID_UTF8_SUBSTITUTE,
+            );
 
             $fileHandle->write(($firstEntry ? '' : ',') . $json . ']}}');
 

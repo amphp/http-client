@@ -27,6 +27,30 @@ class LogHttpArchiveTest extends InterceptorTest
         $this->assertJson($jsonLog);
     }
 
+    public function testInvalidUtf8InHeaders(): void
+    {
+        $filePath = \tempnam(\sys_get_temp_dir(), 'amphp-http-client-test-');
+        $logger = new LogHttpArchive($filePath);
+
+        foreach (['first', "caf\xe9", 'last'] as $value) {
+            $request = new Request('http://localhost/');
+            $response = new Response('1.1', 200, 'OK', ['x-value' => $value], null, $request);
+
+            $logger->requestStart($request);
+            $logger->requestEnd($request, $response);
+        }
+
+        delay(0); // start writing the log
+        $logger->reset(); // awaits write because of the mutex
+
+        $log = \json_decode(\file_get_contents($filePath), true, flags: \JSON_THROW_ON_ERROR);
+
+        self::assertSame(
+            ['first', "caf\u{FFFD}", 'last'],
+            \array_map(static fn (array $entry) => $entry['response']['headers'][0]['value'], $log['log']['entries']),
+        );
+    }
+
     public function testTimingsAreInMilliseconds(): void
     {
         $filePath = \tempnam(\sys_get_temp_dir(), 'amphp-http-client-test-');
