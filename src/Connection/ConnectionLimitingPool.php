@@ -56,6 +56,9 @@ final class ConnectionLimitingPool implements ConnectionPool
     /** @var array<string, array<int, DeferredFuture>> */
     private array $waiting = [];
 
+    /** @var array<int, true> Object IDs of waiting futures that cannot open a connection due to the limit. */
+    private array $blocked = [];
+
     /** @var array<string, bool> Map of URIs to flags to wait for potential HTTP/2 connection. */
     private array $waitForPriorConnection = [];
 
@@ -150,9 +153,9 @@ final class ConnectionLimitingPool implements ConnectionPool
     {
         $isHttps = $request->getUri()->getScheme() === 'https';
 
-        $connections = $this->connections[$uri] ?? [];
-
         do {
+            $connections = $this->connections[$uri] ?? [];
+
             foreach ($connections as $connectionFuture) {
                 \assert($connectionFuture instanceof Future);
 
@@ -197,10 +200,16 @@ final class ConnectionLimitingPool implements ConnectionPool
                 break;
             }
 
+            $this->blocked[$deferredId] = true;
+
             try {
                 $connection = $futureFromDeferred->await($cancellation);
             } finally {
                 $this->removeWaiting($uri, $deferredId); // No-op if removed by onReadyConnection().
+            }
+
+            if ($connection === null) {
+                continue; // A connection was closed or failed to connect, so a new one may be opened.
             }
 
             \assert($connection instanceof Connection);
@@ -340,7 +349,7 @@ final class ConnectionLimitingPool implements ConnectionPool
 
     private function removeWaiting(string $uri, int $deferredId): void
     {
-        unset($this->waiting[$uri][$deferredId]);
+        unset($this->waiting[$uri][$deferredId], $this->blocked[$deferredId]);
         if (empty($this->waiting[$uri])) {
             unset($this->waiting[$uri]);
         }
@@ -355,6 +364,15 @@ final class ConnectionLimitingPool implements ConnectionPool
 
         if (\count($this->connections[$uri]) === 0) {
             unset($this->connections[$uri], $this->waitForPriorConnection[$uri]);
+        }
+
+        // Let one of the requests blocked by the connection limit take the place of the dropped connection.
+        foreach ($this->waiting[$uri] ?? [] as $deferredId => $deferred) {
+            if (isset($this->blocked[$deferredId])) {
+                $this->removeWaiting($uri, $deferredId);
+                $deferred->complete(null);
+                break;
+            }
         }
     }
 }
