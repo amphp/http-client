@@ -116,7 +116,7 @@ final class LogHttpArchive implements EventListener
             $request,
             HarAttributes::TIME_START,
             HarAttributes::TIME_COMPLETE
-        ) - ($includeConnectTime ? $connectDuration : 0) - $sendDuration - $receiveDuration;
+        ) - ($includeConnectTime ? $connectDuration : 0) - $sendDuration - $waitDuration - $receiveDuration;
 
         $data = [
             'startedDateTime' => $request->getAttribute(HarAttributes::STARTED_DATE_TIME)->format(\DateTimeInterface::RFC3339_EXTENDED),
@@ -308,7 +308,7 @@ final class LogHttpArchive implements EventListener
     private function addTiming(string $key, Request $request): void
     {
         if (!$request->hasAttribute($key)) {
-            $request->setAttribute($key, now());
+            $request->setAttribute($key, now() * 1000); // HAR timings are in milliseconds.
         }
     }
 
