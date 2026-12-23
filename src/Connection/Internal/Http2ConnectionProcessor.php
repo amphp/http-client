@@ -481,7 +481,12 @@ final class Http2ConnectionProcessor implements Http2Processor
                 return;
             }
 
-            if ($stream->request->getMethod() !== 'HEAD') {
+            // These responses never have content, but may announce the length of the corresponding GET response.
+            $hasContent = $stream->request->getMethod() !== 'HEAD'
+                && $status !== HttpStatus::NO_CONTENT
+                && $status !== HttpStatus::NOT_MODIFIED;
+
+            if ($hasContent) {
                 $stream->expectedLength = (int) $contentLength;
             }
         }

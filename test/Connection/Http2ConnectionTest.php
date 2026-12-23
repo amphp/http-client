@@ -260,6 +260,27 @@ class Http2ConnectionTest extends AsyncTestCase
         }
     }
 
+    public function testNotModifiedWithContentLength(): void
+    {
+        $request = new Request('http://localhost/');
+
+        events()->requestStart($request);
+
+        $stream = $this->connection->getStream($request);
+
+        $this->server->write(self::packFrame($this->hpack->encode([
+            [":status", (string) HttpStatus::NOT_MODIFIED],
+            ["content-length", "42"],
+            ["date", formatDateHeader()],
+        ]), Http2Parser::HEADERS, Http2Parser::END_HEADERS | Http2Parser::END_STREAM, 1));
+
+        $response = $stream->request($request, new NullCancellation);
+
+        self::assertSame(304, $response->getStatus());
+        self::assertSame('42', $response->getHeader('content-length'));
+        self::assertSame('', $response->getBody()->buffer());
+    }
+
     public function testCancellingPushPromiseBody(): void
     {
         $request = new Request('https://localhost/');
