@@ -304,6 +304,17 @@ class Http1ConnectionTest extends AsyncTestCase
         self::assertSame('', $response->getBody()->buffer());
     }
 
+    public function testUnsuccessfulConnectResponseHasBody(): void
+    {
+        $response = $this->receiveResponse(
+            new Request('http://localhost', 'CONNECT'),
+            "HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 4\r\n\r\ntest",
+        );
+
+        self::assertSame(407, $response->getStatus());
+        self::assertSame('test', $response->getBody()->buffer());
+    }
+
     public function testResponseWithTrailers(): void
     {
         $response = $this->receiveResponse(

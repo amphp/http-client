@@ -202,7 +202,7 @@ final class Http1Parser
                 || $statusCode === HttpStatus::NOT_MODIFIED
                 || $statusCode === HttpStatus::NO_CONTENT
                 || $requestMethod === 'HEAD'
-                || $requestMethod === 'CONNECT';
+                || ($requestMethod === 'CONNECT' && $statusCode < HttpStatus::MULTIPLE_CHOICES);
 
             if ($skipBody) {
                 $this->complete = true;
