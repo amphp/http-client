@@ -61,9 +61,9 @@ final class FollowRedirects implements ApplicationInterceptor
         $patternA = ',^(\.\.?/),';
         $patternB1 = ',^(/\./),';
         $patternB2 = ',^(/\.)$,';
-        $patternC = ',^(/\.\./|/\.\.),';
+        $patternC = ',^(/\.\./|/\.\.$),';
         // $patternD  = ',^(\.\.?)$,';
-        $patternE = ',(/*[^/]*),';
+        $patternE = ',^(/?[^/]*),';
 
         while ($input !== '') {
             \assert(\is_string($input)); // For Psalm.
@@ -75,7 +75,7 @@ final class FollowRedirects implements ApplicationInterceptor
                 $input = \preg_replace(",^" . $match[1] . ",", '/', $input);
             } elseif (\preg_match($patternC, $input, $match)) {
                 $input = \preg_replace(',^' . \preg_quote($match[1], ',') . ',', '/', $input);
-                $output = \preg_replace(',/([^/]+)$,', '', $output);
+                $output = \preg_replace(',/?[^/]*$,', '', $output);
             } elseif ($input === '.' || $input === '..') { // pattern D
                 $input = '';
             } elseif (\preg_match($patternE, $input, $match)) {

@@ -157,6 +157,14 @@ class FollowRedirectsTest extends AsyncTestCase
             ["http://a/b/c/d;p?q", "../../", "http://a/"],
             ["http://a/b/c/d;p?q", "../../g", "http://a/g"],
             ["https://telegram.me/", "//telegram.org/", "https://telegram.org/"],
+            ["http://a/b/c/d;p?q", "..g", "http://a/b/c/..g"],
+            ["http://a/b/c/d;p?q", "g..", "http://a/b/c/g.."],
+            ["http://a/b/c/d;p?q", "/..g", "http://a/..g"],
+            ["http://a/b/c/d;p?q", "/...", "http://a/..."],
+            ["http://a/b/c/d;p?q", "/b//../g", "http://a/b/g"],
+            ["http://a/b/c/d;p?q", "/b//./g", "http://a/b//g"],
+            ["http://a/b/c/d;p?q", "/b/c//../../g", "http://a/b/g"],
+            ["http://a/b/c/d;p?q", "/../g", "http://a/g"],
         ];
     }
 }
