@@ -178,7 +178,9 @@ final class EventInvoker implements EventListener
             throw new \Error('Invalid request phase: ' . $previousPhase->name);
         }
 
-        $this->invoke($request, fn (EventListener $eventListener) => $eventListener->requestBodyProgress($request, $stream));
+        foreach ($request->getEventListeners() as $eventListener) {
+            $eventListener->requestBodyProgress($request, $stream);
+        }
     }
 
     #[\Override]
@@ -251,7 +253,9 @@ final class EventInvoker implements EventListener
             throw new \Error('Invalid request phase: ' . $previousPhase->name);
         }
 
-        $this->invoke($request, fn (EventListener $eventListener) => $eventListener->responseBodyProgress($request, $stream, $response));
+        foreach ($request->getEventListeners() as $eventListener) {
+            $eventListener->responseBodyProgress($request, $stream, $response);
+        }
     }
 
     #[\Override]

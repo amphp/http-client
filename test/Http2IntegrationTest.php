@@ -65,6 +65,21 @@ class Http2IntegrationTest extends TestCase
         self::assertSame('2', $response->getProtocolVersion());
     }
 
+    public function testBodyProgressReachesAllListeners(): void
+    {
+        $request = $this->createRequest('POST');
+        $request->setBody('foobar');
+
+        for ($i = 0; $i < 2; ++$i) {
+            $listener = $this->createMock(EventListener::class);
+            $listener->expects($this->atLeastOnce())->method('requestBodyProgress');
+            $listener->expects($this->atLeastOnce())->method('responseBodyProgress');
+            $request->addEventListener($listener);
+        }
+
+        $this->httpClient->request($request)->getBody()->buffer();
+    }
+
     public function testHttp2SupportLargeBody(): void
     {
         $request = $this->createRequest('POST');
