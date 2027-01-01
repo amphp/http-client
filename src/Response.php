@@ -29,8 +29,8 @@ final class Response extends HttpResponse
 
     private Payload $body;
 
-    /** @var Future<Trailers> */
-    private Future $trailers;
+    /** @var Future<Trailers>|null */
+    private ?Future $trailers;
 
     private ?Response $previousResponse;
 
@@ -57,8 +57,7 @@ final class Response extends HttpResponse
         $this->setHeaders($headers);
         $this->setBody($body);
         $this->request = $request;
-        /** @noinspection PhpUnhandledExceptionInspection */
-        $this->trailers = $trailers ?? Future::complete(new Trailers([]));
+        $this->trailers = $trailers;
         $this->previousResponse = $previousResponse;
     }
 
@@ -229,7 +228,8 @@ final class Response extends HttpResponse
      */
     public function getTrailers(): Future
     {
-        return $this->trailers;
+        /** @noinspection PhpUnhandledExceptionInspection */
+        return $this->trailers ??= Future::complete(new Trailers([]));
     }
 
     /**

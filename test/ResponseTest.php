@@ -3,6 +3,7 @@
 namespace Amp\Http\Client;
 
 use Amp\ByteStream\ReadableBuffer;
+use Amp\Future;
 use Amp\PHPUnit\AsyncTestCase;
 
 class ResponseTest extends AsyncTestCase
@@ -26,6 +27,19 @@ class ResponseTest extends AsyncTestCase
         $this->expectException(\Error::class);
         $this->expectExceptionMessage("Invalid HTTP protocol version");
         (new Response($invalidVersion, 200, null, [], new ReadableBuffer(), new Request('https://localhost/')));
+    }
+
+    public function testDefaultTrailersCanBeReplaced(): void
+    {
+        $response = $this->createResponse();
+        $default = $response->getTrailers();
+        self::assertSame($default, $response->getTrailers());
+        self::assertTrue($default->isComplete());
+        self::assertSame([], $default->await()->getHeaders());
+
+        $trailers = Future::complete(new Trailers(['X-Test' => 'value']));
+        $response->setTrailers($trailers);
+        self::assertSame($trailers, $response->getTrailers());
     }
 
     public function testProtocolVersion(): void
