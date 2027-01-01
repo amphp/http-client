@@ -17,17 +17,17 @@ final class FormField extends HttpMessage implements HttpContent
     ) {
         $contentType = $content->getContentType();
 
-        if ($this->filename === null) {
-            $this->replaceHeaders([
-                'Content-Disposition' => "form-data; name=\"{$name}\"",
-                'Content-Type' => $contentType === '' || $contentType === null ? [] : $contentType,
-            ]);
-        } else {
-            $this->replaceHeaders([
-                'Content-Disposition' => "form-data; name=\"{$name}\"; filename=\"{$filename}\"",
-                'Content-Type' => $contentType === '' || $contentType === null ? [] : $contentType,
-                'Content-Transfer-Encoding' => 'binary',
-            ]);
+        $disposition = "form-data; name=\"{$name}\"";
+        if ($filename !== null) {
+            $disposition .= "; filename=\"{$filename}\"";
+        }
+
+        $this->setHeader('Content-Disposition', $disposition);
+        if ($contentType !== null && $contentType !== '') {
+            $this->setHeader('Content-Type', $contentType);
+        }
+        if ($filename !== null) {
+            $this->setHeader('Content-Transfer-Encoding', 'binary');
         }
     }
 

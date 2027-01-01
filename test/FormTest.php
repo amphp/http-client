@@ -66,6 +66,21 @@ class FormTest extends TestCase
         );
     }
 
+    public function testMultipartStreamWithTypedContentAndEmptyFilename(): void
+    {
+        $body = new Form('boundary');
+        $body->addStream('file', BufferedContent::fromString('data', 'text/plain'), '');
+
+        $this->assertSame(
+            "--boundary\r\n"
+            . "Content-Disposition: form-data; name=\"file\"; filename=\"\"\r\n"
+            . "Content-Type: text/plain\r\n"
+            . "Content-Transfer-Encoding: binary\r\n\r\ndata\r\n"
+            . "--boundary--\r\n",
+            buffer($body->getContent())
+        );
+    }
+
     public function testMultiPartFieldsFile(): void
     {
         $body = new Form('ea4ba2aa9af22673bc01ae7a64c95440');
